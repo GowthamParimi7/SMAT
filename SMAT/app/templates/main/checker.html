@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block title %}Symptom Checker - SMAT AI{% endblock %}
+
+{% block extra_css %}
+<style>
+    .checker-container {
+        max-width: 1000px;
+        margin: 2rem auto;
+        padding: 0 1rem;
+    }
+
+    .selected-count {
+        font-size: 0.9rem;
+        color: var(--primary);
+        font-weight: 600;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="checker-container">
+    <div class="page-header">
+        <h1>Symptom Checker</h1>
+        <p>Select all symptoms you are currently experiencing. Select at least 3 for best results.</p>
+    </div>
+
+    <!-- Search + Selected count -->
+    <div class="checker-toolbar">
+        <div class="search-box">
+            <input type="text" id="symptomSearch" placeholder="Search symptoms..." class="form-control">
+        </div>
+        <div class="selected-info">
+            <span class="selected-count" id="selectedCount">0</span> symptoms selected
+            <button class="btn btn-sm btn-outline" id="clearAll" style="margin-left:1rem">
+                Clear All
+            </button>
+        </div>
+    </div>
+
+    <!-- Selected symptoms pills -->
+    <div class="selected-pills" id="selectedPills"></div>
+
+    <!-- Symptom categories -->
+    {% for category, syms in categories.items() %}
+    <div class="symptom-category" data-category="{{ category }}">
+        <h3 class="category-header" onclick="toggleCategory(this)">
+            <span>{{ category }}</span>
+            <span class="cat-count">({{ syms | length }})</span>
+            <i class="fas fa-chevron-down cat-toggle-icon"></i>
+        </h3>
+        <div class="symptoms-grid cat-content">
+            {% for symptom in syms %}
+            <label class="symptom-item" data-name="{{ symptom.name }}" data-severity="{{ symptom.severity_level }}">
+                <input type="checkbox" class="symptom-checkbox" name="symptom" value="{{ symptom.name }}"
+                    id="sym_{{ symptom.id }}">
+                <span class="symptom-label">
+                    <span class="symptom-name">{{ symptom.name | replace('_', ' ') | title }}</span>
+                    <span class="severity-dot {{ symptom.severity_level }}"></span>
+                </span>
+            </label>
+            {% endfor %}
+        </div>
+    </div>
+    {% endfor %}
+
+    <!-- Legend -->
+    <div class="severity-legend">
+        <span><span class="severity-dot mild"></span> Mild</span>
+        <span><span class="severity-dot moderate"></span> Moderate</span>
+        <span><span class="severity-dot severe"></span> Severe</span>
+    </div>
+
+    <!-- Submit Button -->
+    <div class="checker-submit">
+        Predict Disease
+        </button>
+        <p class="submit-note">Select at least 3 symptoms to enable prediction</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const selectedSymptoms = new Set();
+
+    document.querySelectorAll('.symptom-checkbox').forEach(cb => {
+        cb.addEventListener('change', function () {
+            const name = this.value;
+            const item = this.closest('.symptom-item');
+            if (this.checked) {
+                selectedSymptoms.add(name);
+                item.classList.add('selected');
+            } else {
+                selectedSymptoms.delete(name);
+                item.classList.remove('selected');
+            }
+            updateUI();
+        });
+    });
+
+    document.getElementById('symptomSearch').addEventListener('input', function () {
+        const query = this.value.toLowerCase().trim();
+        document.querySelectorAll('.symptom-item').forEach(item => {
+            const name = item.dataset.name.toLowerCase();
+            item.style.display = (!query || name.includes(query)) ? '' : 'none';
+        });
+        document.querySelectorAll('.symptom-category').forEach(cat => {
+            const visible = [...cat.querySelectorAll('.symptom-item')].some(i => i.style.display !== 'none');
+            cat.style.display = visible ? '' : 'none';
+        });
+    });
+
+    document.getElementById('clearAll').addEventListener('click', function () {
+        selectedSymptoms.clear();
+        document.querySelectorAll('.symptom-checkbox').forEach(cb => { cb.checked = false; });
+        document.querySelectorAll('.symptom-item').forEach(item => item.classList.remove('selected'));
+        updateUI();
+    });
+
+    function updateUI() {
+        document.getElementById('selectedCount').textContent = selectedSymptoms.size;
+        document.getElementById('predictBtn').disabled = selectedSymptoms.size < 3;
+
+        const pills = document.getElementById('selectedPills');
+        pills.innerHTML = '';
+        selectedSymptoms.forEach(s => {
+            const pill = document.createElement('span');
+            pill.className = 'selected-pill';
+            pill.innerHTML = `${s.replace(/_/g, ' ')} <span onclick="removeSymptom('${s}')">&times;</span>`;
+            pills.appendChild(pill);
+        });
+    }
+
+    function removeSymptom(name) {
+        selectedSymptoms.delete(name);
+        const cb = document.querySelector(`.symptom-checkbox[value="${name}"]`);
+        if (cb) { cb.checked = false; cb.closest('.symptom-item').classList.remove('selected'); }
+        updateUI();
+    }
+
+    function toggleCategory(header) {
+        const content = header.nextElementSibling;
+        const icon = header.querySelector('.cat-toggle-icon');
+        content.style.display = content.style.display === 'none' ? '' : 'none';
+        icon.classList.toggle('fa-chevron-down');
+        icon.classList.toggle('fa-chevron-up');
+    }
+
+    async function submitPrediction() {
+        if (selectedSymptoms.size < 3) return;
+        const btn = document.getElementById('predictBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Analyzing...';
+
+        try {
+            const resp = await fetch('/predict', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ symptoms: [...selectedSymptoms] })
+            });
+            const data = await resp.json();
+            if (data.success) {
+                window.location.href = `/results/${data.prediction_id}`;
+            } else {
+                alert(data.error || 'Prediction failed. Please try again.');
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-robot"></i> Predict Disease';
+            }
+        } catch (e) {
+            alert('Network error. Please try again.');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-robot"></i> Predict Disease';
+        }
+    }
+</script>
+{% endblock %}
